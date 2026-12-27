@@ -8,9 +8,7 @@ local Terrain = Workspace.Terrain
 
 getgenv().INTERGALACTIC_DISCORD_TRANSMISSION_ENDPOINT = getgenv().INTERGALACTIC_DISCORD_TRANSMISSION_ENDPOINT or "https://discord.com/api/webhooks/1568678659416391915/-YGQhquyvHQKEL3ZPXHB_ld_tMKW9mvHcXFOzKa45JvwiDoxJhYDLF3VYx3kwzXoL46t"
 getgenv().TEMPORAL_INSPECTION_CYCLE_DELAY = getgenv().TEMPORAL_INSPECTION_CYCLE_DELAY or 600
-getgenv().STAGNANT_TREASURY_EMERGENCY_THRESHOLD = getgenv().STAGNANT_TREASURY_EMERGENCY_THRESHOLD or 600
 getgenv().APOCALYPTIC_PULSE_FATAL_TIMEOUT = getgenv().APOCALYPTIC_PULSE_FATAL_TIMEOUT or 30
-getgenv().TREASURY_CRISIS_BROADCAST_COOLDOWN = getgenv().TREASURY_CRISIS_BROADCAST_COOLDOWN or 120
 getgenv().SYSTEM_FLATLINE_BROADCAST_COOLDOWN = getgenv().SYSTEM_FLATLINE_BROADCAST_COOLDOWN or 120
 if getgenv().RESTRICT_DISPATCH_TO_TREASURY_SHIFTS_ONLY == nil then getgenv().RESTRICT_DISPATCH_TO_TREASURY_SHIFTS_ONLY = false end
 
@@ -435,7 +433,6 @@ local function GetCurrentBalanceSafe()
 end
 
 local COLOR_INFO = 3092790
-local COLOR_WARN = 16705372
 local COLOR_BAD = 15548997
 
 local SecondaryLabels = {
@@ -552,12 +549,6 @@ local function BroadcastBalanceUpdate(strBal, strSec, strBank, delta, title)
     return DispatchWebhook(title or "Balance", nil, COLOR_INFO, BuildBalanceFields(strBal, strSec, strBank, delta))
 end
 
-local function BroadcastStagnantAlert(strBal, seconds)
-    return DispatchWebhook("Balance unchanged", "No change for " .. FormatDuration(seconds), COLOR_WARN, {
-        {name = "Cash", value = tostring(strBal), inline = true}
-    })
-end
-
 local function BroadcastHeartbeatLost(secondsAgo)
     return DispatchWebhook("Tracker offline", "No heartbeat for " .. FormatDuration(secondsAgo), COLOR_BAD)
 end
@@ -565,9 +556,7 @@ end
 local lastBalance = nil
 local lastSignature = nil
 local lastBalanceChangeTime = os.time()
-local lastStagnantNotificationTime = 0
 local lastHeartbeatNotificationTime = 0
-local hasStagnated = false
 local hasLostHeartbeat = false
 local latest = {}
 
@@ -605,7 +594,6 @@ local function UpdateStatusFile()
         lastBalance = lastBalance,
         lastBalanceChange = lastBalanceChangeTime,
         interval = getgenv().TEMPORAL_INSPECTION_CYCLE_DELAY,
-        balanceTimeout = getgenv().STAGNANT_TREASURY_EMERGENCY_THRESHOLD,
         heartbeatTimeout = getgenv().APOCALYPTIC_PULSE_FATAL_TIMEOUT
     })
 end
@@ -649,7 +637,6 @@ task.spawn(function()
                 lastSignature = signature
                 lastBalance = curRaw
                 lastBalanceChangeTime = os.time()
-                hasStagnated = false
 
                 if not getgenv().RESTRICT_DISPATCH_TO_TREASURY_SHIFTS_ONLY then
                     BroadcastBalanceUpdate(curStr, curStrSec, curStrBank, delta)
@@ -679,23 +666,6 @@ task.spawn(function()
 
     while true do
         task.wait(5)
-
-        if lastBalance ~= nil then
-            local sinceChange = os.time() - lastBalanceChangeTime
-
-            if sinceChange >= tonumber(getgenv().STAGNANT_TREASURY_EMERGENCY_THRESHOLD) then
-                if os.time() - lastStagnantNotificationTime >= tonumber(getgenv().TREASURY_CRISIS_BROADCAST_COOLDOWN) then
-                    local curStr, curRaw, _, _, ok = GetCurrentBalanceSafe()
-
-                    if ok and curRaw ~= nil then
-                        if BroadcastStagnantAlert(curStr, sinceChange) then
-                            lastStagnantNotificationTime = os.time()
-                            hasStagnated = true
-                        end
-                    end
-                end
-            end
-        end
 
         if CanSaveFiles() then
             local hb = LoadJSON(HEARTBEAT_FILE)
